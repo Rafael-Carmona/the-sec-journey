@@ -1,145 +1,190 @@
+# Blind SQL Injection with Conditional Errors
 
-# Lab 01 — Blind SQL Injection com Respostas Condicionais
+## Objetivo
 
-## 1. Visão geral
+Explorar uma vulnerabilidade de **Blind SQL Injection com erros condicionais** para extrair informações do banco de dados, identificar a existência de usuários e recuperar a senha da conta `administrator`.
 
-Este laboratório foi desenvolvido na **PortSwigger Web Security Academy** e tem como objetivo explorar uma vulnerabilidade de Blind SQL Injection com respostas condicionais.
+O laboratório demonstra como erros gerados pelo banco de dados podem funcionar como um canal indireto de comunicação, permitindo inferir informações mesmo quando os resultados das consultas SQL não são exibidos diretamente na aplicação.
 
-A aplicação utiliza um cookie de rastreamento chamado `TrackingId`, cujo valor é incorporado em uma consulta SQL executada pelo servidor.
+## Ferramentas utilizadas
 
-Os resultados das consultas não são apresentados diretamente na resposta HTTP. Entretanto, diferenças no comportamento da aplicação permitem identificar se determinadas condições SQL são verdadeiras ou falsas.
+- Burp Suite
+- Burp Repeater
+- Burp Intruder
+- PortSwigger Web Security Academy
 
-O objetivo do laboratório foi explorar esse comportamento para identificar informações armazenadas no banco de dados, recuperar a senha do usuário `administrator` e realizar a autenticação na aplicação.
+## Desenvolvimento do laboratório
 
-## 2. Ambiente e ferramentas
+### 1. Interceptação da requisição
 
-- **Plataforma:** PortSwigger Web Security Academy
-- **Vulnerabilidade:** Blind SQL Injection — Conditional Responses
-- **Ferramenta principal:** Burp Suite Community Edition
-- **Extensões utilizadas:** Burp Repeater e Burp Intruder
-- **Parâmetro vulnerável:** Cookie `TrackingId`
-- **Objetivo:** Recuperar a senha do usuário `administrator`
+O primeiro passo foi acessar a página inicial da aplicação e utilizar o Burp Suite para interceptar a requisição HTTP.
 
-## 3. Reconhecimento da aplicação
+Durante a análise, foi identificado o cookie `TrackingId`, que seria utilizado como ponto de injeção SQL.
 
-Inicialmente, foi realizado o acesso à aplicação disponibilizada pelo laboratório, identificando sua interface e o funcionamento da página inicial.
+![Requisição HTTP inicial](evidencias/01-requisicao-inicial.png)
 
-![Reconhecimento da aplicação](evidencias/01-reconhecimento.png)
+### 2. Identificação do comportamento de erro
 
-## 4. Interceptação da requisição HTTP
+Para verificar se o valor do cookie era vulnerável, foi adicionada uma aspa simples (`'`) ao final do valor original do `TrackingId`.
 
-Com o Burp Suite, foi interceptada a requisição responsável pelo acesso à página inicial.
+A aplicação retornou um erro interno do servidor.
 
-O objetivo foi localizar o cookie `TrackingId`, responsável pelo rastreamento utilizado pela aplicação, e encaminhar a requisição ao Burp Repeater para manipulação.
+Em seguida, foram adicionadas duas aspas simples (`''`). O erro deixou de ocorrer, indicando que a aspa adicional estava interferindo na sintaxe da consulta SQL executada pela aplicação.
 
-![Interceptação da requisição no Burp Suite](evidencias/02-interceptacao-requisicao.png)
+![Teste com aspas no TrackingId](evidencias/02-teste-aspa-simples.png)
 
-## 5. Identificação da injeção SQL
+![Comparação do comportamento da aplicação](evidencias/03-teste-duas-aspas.png)
 
-Para verificar o comportamento do parâmetro, foram realizadas alterações no valor do cookie `TrackingId`, utilizando condições booleanas.
+### 3. Identificação do banco de dados
 
-Primeiramente, foi inserida uma condição verdadeira:
+O próximo passo foi construir uma subconsulta SQL válida para confirmar o comportamento da injeção.
 
-`' AND '1'='1`
+Inicialmente, foi utilizada a seguinte estrutura:
 
-A resposta manteve a mensagem `Welcome back!`, indicando que a condição foi avaliada como verdadeira.
+`'||(SELECT '')||'`
 
-![Teste com condição verdadeira](evidencias/03-condicao-verdadeira.png)
+A consulta continuou gerando um erro. Como o comportamento poderia estar relacionado ao banco de dados utilizado, foi especificada a tabela `dual`, característica do Oracle:
 
-Em seguida, a condição foi alterada para uma expressão falsa:
+`'||(SELECT '' FROM dual)||'`
 
-`' AND '1'='2`
+Com essa alteração, o erro deixou de ocorrer, indicando que o banco de dados provavelmente era Oracle.
 
-Dessa vez, a mensagem `Welcome back!` não apareceu na resposta.
+Para reforçar essa hipótese, foi realizada uma consulta utilizando uma tabela inexistente:
 
-Essa diferença demonstrou que o comportamento da aplicação dependia do resultado da condição SQL inserida.
+`'||(SELECT '' FROM not-a-real-table)||'`
 
-![Teste com condição falsa](evidencias/04-condicao-falsa.png)
+Nesse caso, a aplicação voltou a apresentar um erro, indicando que a subconsulta estava sendo processada pelo banco de dados.
 
-## 6. Identificação da tabela e do usuário
+![Testes de subconsulta SQL](evidencias/04-subconsulta-sql.png)
 
-Após confirmar o comportamento condicional, o próximo passo foi investigar os dados armazenados no banco de dados.
+![Consulta utilizando a tabela dual](evidencias/05-consulta-dual.png)
 
-Foi realizada uma consulta à tabela `users`, verificando sua existência e observando o comportamento da aplicação diante da consulta.
+![Consulta com tabela inexistente](evidencias/06-tabela-inexistente.png)
 
-![Identificação da tabela users](evidencias/05-identificacao-tabela.png)
+### 4. Verificação da existência da tabela users
 
-Posteriormente, foi testada a existência do usuário `administrator`, utilizando uma condição específica sobre a coluna `username`.
+Após identificar a estrutura necessária para executar consultas válidas no Oracle, foi testada a existência da tabela `users`:
 
-A resposta confirmou a existência do usuário na tabela.
+`'||(SELECT '' FROM users WHERE ROWNUM = 1)||'`
 
-![Identificação do usuário administrator](evidencias/06-identificacao-usuario.png)
+A aplicação não apresentou erro, indicando que a tabela existia.
 
-## 7. Determinação do comprimento da senha
+A condição `ROWNUM = 1` limita o resultado a uma única linha, evitando problemas na concatenação da subconsulta.
 
-Com o usuário identificado, foi iniciada a investigação da coluna `password`.
+![Verificação da tabela users](evidencias/07-verificacao-tabela-users.png)
 
-Utilizando a função `LENGTH()`, foram realizadas comparações sucessivas para descobrir o comprimento da senha.
+### 5. Teste de erros condicionais
 
-O processo consistiu em testar diferentes valores e observar as respostas da aplicação.
+Com a injeção SQL confirmada, foi utilizado o comando `CASE WHEN` para provocar um erro somente quando determinada condição fosse verdadeira.
 
-![Testes para determinar o comprimento da senha](evidencias/07-determinacao-comprimento.png)
+Primeiro, foi testada uma condição verdadeira:
 
-Após os testes, foi identificado que a senha possuía 20 caracteres.
+`'||(SELECT CASE WHEN (1=1) THEN TO_CHAR(1/0) ELSE '' END FROM dual)||'`
 
-![Confirmação do comprimento da senha](evidencias/08-confirmacao-comprimento.png)
+A divisão por zero provocou um erro no banco de dados.
 
-## 8. Extração dos caracteres com Burp Intruder
+Depois, a condição foi alterada para:
 
-Com o comprimento da senha conhecido, foi necessário descobrir o valor de cada caractere individualmente.
+`'||(SELECT CASE WHEN (1=2) THEN TO_CHAR(1/0) ELSE '' END FROM dual)||'`
 
-Para isso, foi utilizado o Burp Intruder, configurando uma posição de payload sobre o caractere utilizado na comparação.
+Como a condição era falsa, a aplicação não apresentou o mesmo erro.
 
-A função `SUBSTRING()` foi utilizada para selecionar caracteres específicos da senha.
+Esse comportamento confirmou a possibilidade de utilizar erros condicionais como mecanismo para inferir informações do banco de dados.
 
-O conjunto de payloads foi configurado com letras minúsculas de `a` a `z` e números de `0` a `9`.
+![Teste de condição verdadeira](evidencias/08-condicao-verdadeira.png)
 
-![Configuração do Burp Intruder](evidencias/09-configuracao-intruder.png)
+![Teste de condição falsa](evidencias/09-condicao-falsa.png)
 
-O ataque foi executado para identificar o caractere correspondente à primeira posição.
+### 6. Identificação do usuário administrator
 
-Os resultados encontrados foram registrados progressivamente em um bloco de notas. O mesmo procedimento foi repetido para as posições seguintes, até completar a senha.
+O mesmo comportamento foi utilizado para verificar a existência de um usuário específico na tabela `users`.
 
-![Extração e registro dos caracteres da senha](evidencias/10-extracao-caracteres.png)
+A consulta passou a testar a existência do usuário `administrator`:
 
-## 9. Teste de autenticação
+`'||(SELECT CASE WHEN (1=1) THEN TO_CHAR(1/0) ELSE '' END FROM users WHERE username='administrator')||'`
 
-Após reconstruir a senha, foi realizado o acesso à página de login da aplicação.
+A ocorrência do erro indicou que o registro correspondente ao usuário existia.
 
-Foram utilizadas as credenciais identificadas durante a exploração:
+![Verificação do usuário administrator](evidencias/10-verificacao-administrator.png)
 
-- **Usuário:** `administrator`
-- **Senha:** `8pc9qjzb62xkmvtqqdk9`
+### 7. Descoberta do comprimento da senha
 
-![Teste de autenticação com as credenciais recuperadas](evidencias/11-teste-autenticacao.png)
+Com o usuário identificado, o próximo objetivo foi descobrir o comprimento da senha armazenada no banco de dados.
 
-## 10. Resultado final
+Para isso, foi utilizada a função `LENGTH()` em conjunto com uma condição:
 
-A autenticação foi realizada com sucesso e a aplicação confirmou a resolução do laboratório.
+`'||(SELECT CASE WHEN LENGTH(password)>1 THEN TO_CHAR(1/0) ELSE '' END FROM users WHERE username='administrator')||'`
 
-O resultado demonstrou que foi possível explorar a vulnerabilidade de Blind SQL Injection para recuperar informações sensíveis sem que os resultados das consultas SQL fossem apresentados diretamente.
+A condição foi testada com valores crescentes até que o comportamento de erro deixasse de ocorrer.
 
-![Confirmação da resolução do laboratório](evidencias/12-laboratorio-resolvido.png)
+Dessa forma, foi possível determinar que a senha possuía **20 caracteres**.
 
-## 11. Aprendizados
+![Testes para descobrir o comprimento da senha](evidencias/11-comprimento-senha.png)
 
-Durante a execução deste laboratório, foram aplicados os seguintes conceitos:
+### 8. Extração dos caracteres com Burp Intruder
 
-- Manipulação de cookies e requisições HTTP.
-- Identificação de vulnerabilidades de SQL Injection.
-- Análise de respostas condicionais.
-- Utilização do Burp Suite Repeater.
-- Identificação de tabelas e registros no banco de dados.
-- Determinação do comprimento de informações armazenadas.
-- Extração de caracteres utilizando funções SQL.
-- Automação de tentativas com Burp Suite Intruder.
-- Reconstrução de informações por meio de inferência.
-- Validação da exploração por meio de autenticação.
+Após descobrir o comprimento da senha, foi necessário identificar cada caractere individualmente.
 
-## 12. Considerações finais
+Para automatizar esse processo, a requisição foi enviada ao Burp Intruder.
 
-Este laboratório demonstrou como uma vulnerabilidade de Blind SQL Injection pode permitir a extração de informações sensíveis mesmo quando a aplicação não apresenta diretamente os resultados das consultas SQL.
+Foi utilizada a função `SUBSTR()` para selecionar um caractere específico da senha:
 
-Um dos principais aprendizados foi compreender como pequenas diferenças nas respostas da aplicação podem funcionar como um canal indireto de comunicação com o banco de dados.
+`'||(SELECT CASE WHEN SUBSTR(password,1,1)='a' THEN TO_CHAR(1/0) ELSE '' END FROM users WHERE username='administrator')||'`
 
-Além disso, a extração manual dos caracteres evidenciou o volume de requisições necessário para reconstruir uma informação completa, servindo como motivação para o desenvolvimento futuro de uma ferramenta própria em Python para automatizar esse processo em ambientes autorizados.
+O valor `1` representa a posição do caractere que estava sendo testado. O caractere `a` foi definido como posição de payload no Intruder.
+
+A configuração do ataque utilizou a opção **Simple list**, com os caracteres de `a` a `z` e de `0` a `9`.
+
+![Configuração do Burp Intruder](evidencias/12-configuracao-intruder.png)
+
+![Definição da posição de payload](evidencias/13-posicao-payload.png)
+
+### 9. Análise dos resultados
+
+Após iniciar o ataque, o Burp Intruder testou os caracteres definidos para a posição selecionada.
+
+A identificação do caractere correto foi feita observando os códigos de status HTTP:
+
+- **HTTP 500:** indicava que a condição provocou o erro esperado.
+- **HTTP 200:** indicava que a condição não provocou o erro.
+
+Assim, o resultado que apresentava o código HTTP 500 revelava o caractere correspondente à posição testada.
+
+O procedimento foi repetido, alterando o deslocamento da função `SUBSTR()` para cada posição da senha, até completar a extração dos 20 caracteres.
+
+![Resultados do ataque no Burp Intruder](evidencias/14-resultados-intruder.png)
+
+### 10. Autenticação como administrator
+
+Com a senha recuperada, foi acessada a página de login da aplicação.
+
+O usuário `administrator` e a senha extraída foram utilizados para realizar a autenticação.
+
+![Login como administrator](evidencias/15-login-administrator.png)
+
+Após a autenticação, o laboratório foi concluído com sucesso na plataforma PortSwigger Web Security Academy.
+
+![Login confirmado](evidencias/16-confirmação.png)
+
+
+## Conceitos explorados
+
+- Blind SQL Injection
+- Conditional errors
+- SQL Oracle
+- Subconsultas SQL
+- Função `CASE WHEN`
+- Função `TO_CHAR()`
+- Função `LENGTH()`
+- Função `SUBSTR()`
+- Burp Suite Repeater
+- Burp Suite Intruder
+- Extração de dados por inferência
+
+## Conclusão
+
+O laboratório demonstrou como erros condicionais podem ser explorados para extrair informações de um banco de dados sem que os resultados das consultas sejam exibidos diretamente na aplicação.
+
+A partir da manipulação do cookie `TrackingId`, foi possível identificar o comportamento do banco de dados, verificar a existência de registros, determinar o comprimento da senha e recuperar seus caracteres individualmente utilizando o Burp Intruder.
+
+A atividade reforçou a importância de tratar corretamente entradas controladas pelo usuário e utilizar consultas parametrizadas para evitar vulnerabilidades de SQL Injection.
