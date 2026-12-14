@@ -20,7 +20,7 @@ Inicialmente, acessei a aplicação e analisei a página principal, identificand
 
 A partir dessa análise, selecionei a categoria **Accessories** para observar como a aplicação realizava a filtragem dos produtos.
 
-![Reconhecimento inicial da aplicação](/evidencias/01-reconhecimento-aplicacao.png)
+![Reconhecimento inicial da aplicação](evidencias/01-reconhecimento-aplicacao.png)
 
 ---
 
@@ -37,7 +37,7 @@ GET /filter?category=Accessories HTTP/2
 Host: 0ace00b303ce14158069efac004a0029.web-security-academy.net
 ```
 
-![Requisição original interceptada no Burp Suite](/evidencias/02-requisicao-original.png)
+![Requisição original interceptada no Burp Suite](evidencias/02-requisicao-original.png)
 
 ---
 
@@ -49,7 +49,7 @@ O objetivo era observar o comportamento da aplicação diante de uma entrada pot
 
 A resposta apresentou um erro de sintaxe JavaScript, indicando que a entrada poderia estar sendo incorporada a uma expressão sem o devido tratamento.
 
-![Teste com aspas simples no Burp Repeater](/evidencias/03-teste-aspas-simples.png)
+![Teste com aspas simples no Burp Repeater](evidencias/03-teste-aspas-simples.png)
 
 ---
 
@@ -67,7 +67,7 @@ Dessa vez, a aplicação não apresentou erro de sintaxe JavaScript.
 
 Esse comportamento indicou que poderia existir uma vulnerabilidade de injeção no processamento do parâmetro, permitindo manipular a expressão executada no servidor.
 
-![Teste com payload JavaScript válido](/evidencias/04-payload-javascript-valido.png)
+![Teste com payload JavaScript válido](evidencias/04-payload-javascript-valido.png)
 
 ---
 
@@ -89,7 +89,7 @@ A condição `0` representa um valor falso.
 
 Isso demonstrou que a condição injetada estava influenciando diretamente o resultado da consulta.
 
-![Teste com condição booleana falsa](/evidencias/05-condicao-booleana-falsa.png)
+![Teste com condição booleana falsa](evidencias/05-condicao-booleana-falsa.png)
 
 ### 6.2. Condição verdadeira
 
@@ -105,7 +105,7 @@ Nesse caso, a condição `1` representa um valor verdadeiro.
 
 A diferença entre os dois resultados confirmou que era possível manipular a lógica da expressão por meio de condições booleanas.
 
-![Teste com condição booleana verdadeira](/evidencias/06-condicao-booleana-verdadeira.png)
+![Teste com condição booleana verdadeira](evidencias/06-condicao-booleana-verdadeira.png)
 
 ---
 
@@ -121,7 +121,7 @@ A expressão utiliza o operador lógico OR (`||`), fazendo com que a condição 
 
 Com isso, foi possível contornar a restrição do filtro e fazer com que a aplicação exibisse produtos de outras categorias, incluindo produtos ainda não lançados.
 
-![Payload com condição sempre verdadeira](/evidencias/07-condicao-sempre-verdadeira.png)
+![Payload com condição sempre verdadeira](evidencias/07-condicao-sempre-verdadeira.png)
 
 ---
 
@@ -133,7 +133,7 @@ O laboratório apresentou a mensagem de confirmação:
 
 **Congratulations, you solved the lab!**
 
-![Confirmação de conclusão do laboratório](/evidencias/08-laboratorio-concluido.png)
+![Confirmação de conclusão do laboratório](evidencias/08-laboratorio-concluido.png)
 
 ---
 
